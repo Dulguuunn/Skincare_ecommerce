@@ -2,6 +2,11 @@
 
 import { createContext, useContext, useReducer, useEffect } from "react";
 
+
+// createContext - context үүсгэх creates a shared data container
+// useContext - context -ээс мэдээлэл авах
+// useReducer - state -ийг хэрхэн өөрчлөхийг зааж өгөх
+// useEffect - side effect хийх like reading/writing localstorage
 // Сагсны мэдээллийг app даяар түгээх context.
 
 const CartContext = createContext(null);
@@ -29,7 +34,7 @@ function cartReducer(state, action) {
     case "REMOVE":
       return { ...state, items: state.items.filter((i) => i.id !== action.id) };
 
-    case "UPDATE_QTY":
+    case "UPDATE_QTY": //update quantity
       return {
         ...state,
         items: state.items.map((i) =>
@@ -37,10 +42,10 @@ function cartReducer(state, action) {
         ),
       };
 
-    case "CLEAR":
+    case "CLEAR": //clear cart 
       return { ...state, items: [] };
 
-    case "HYDRATE":
+    case "HYDRATE": //hydrate localstorage-oos sergeeh
       return { ...state, items: action.items };
 
     default:
@@ -50,7 +55,15 @@ function cartReducer(state, action) {
 
 export function CartProvider({ children }) {
   const [state, dispatch] = useReducer(cartReducer, { items: [] });
+  /*
+  This sets up reducer-based state.
+  state is the current cart state.
+  dispatch is the function used to send actions.
+  cartReducer decides how state changes.
+  { items: [] } is the initial state.
 
+  So at the beginning, the cart is empty.
+  */
   // Хуудас дахин ачаалагдсан ч өмнөх сагсыг localStorage-оос сэргээнэ.
   useEffect(() => {
     try {

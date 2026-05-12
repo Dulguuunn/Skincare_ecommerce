@@ -3,7 +3,7 @@
 import { useState, useMemo, useCallback, Suspense, useEffect } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Search, SlidersHorizontal, X, ShoppingBag, ChevronDown } from "lucide-react";
+import { Search, SlidersHorizontal, X, ShoppingBag, ChevronDown, Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +13,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/co
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import ProductCard from "@/components/ProductCard";
-import { PRODUCTS, CATEGORIES, SORT_OPTIONS } from "@/lib/products";
+import { CATEGORIES, SORT_OPTIONS } from "@/lib/products";
 
 // Catalog filter-ийн дээд үнийн хязгаар.
 const MAX_PRICE = 500000;
@@ -109,6 +109,38 @@ function ProductsPage() {
     inStockOnly: false,
   });
 
+  // ── Fetch products from API ──────────────────────────────────────────────
+  const [allProducts, setAllProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetch("/api/products?limit=50")
+      .then((r) => r.json())
+      .then(({ data }) => {
+        // Normalise DB snake_case fields to camelCase expected by ProductCard
+        const normalised = (data ?? []).map((p) => ({
+          id: p.id,
+          slug: p.slug,
+          name: p.name,
+          nameMn: p.name_mn,
+          brand: p.brand,
+          price: Number(p.price),
+          originalPrice: p.original_price ? Number(p.original_price) : null,
+          image: p.image,
+          badge: p.badge,
+          rating: Number(p.rating),
+          reviews: p.reviews_count ?? 0,   // ProductCard uses product.reviews
+          category: p.category,
+          categoryMn: p.category_mn,
+          tags: p.tags ?? [],
+          inStock: p.in_stock,
+        }));
+        setAllProducts(normalised);
+      })
+      .catch(console.error)
+      .finally(() => setLoading(false));
+  }, []);
+
   const [prevSearchStr, setPrevSearchStr] = useState(searchParams.toString());
 
   if (searchParams.toString() !== prevSearchStr) {
@@ -133,9 +165,9 @@ function ProductsPage() {
     setSort("featured");
   }, []);
 
-  // Derived: filtered + sorted products
+  // Derived: filtered + sorted products (from DB data)
   const filteredProducts = useMemo(() => {
-    let result = [...PRODUCTS];
+    let result = [...allProducts];
 
     // search
     if (search.trim()) {
@@ -177,10 +209,9 @@ function ProductsPage() {
     else if (sort === "price-desc") result.sort((a, b) => b.price - a.price);
     else if (sort === "rating") result.sort((a, b) => b.rating - a.rating);
     else if (sort === "newest") result.sort((a, b) => b.id - a.id);
-    // "featured" → default order
 
     return result;
-  }, [search, filters, sort]);
+  }, [search, filters, sort, allProducts]);
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -200,25 +231,14 @@ function ProductsPage() {
         {/* ── Page header ── */}
         <section className="border-b border-border/60 py-10 px-4">
           <div className="max-w-7xl mx-auto">
-            {/* Breadcrumb */}
-            <nav
-              className="flex items-center gap-2 text-xs text-muted-foreground mb-6"
-              aria-label="Breadcrumb"
-            >
-              <Link
-                href="/"
-                className="hover:text-foreground transition-colors"
-              >
-                Нүүр
-              </Link>
+            <nav className="flex items-center gap-2 text-xs text-muted-foreground mb-6" aria-label="Breadcrumb">
+              <Link href="/" className="hover:text-foreground transition-colors">Нүүр</Link>
               <span>/</span>
               <span className="text-foreground">Бүтээгдэхүүн</span>
             </nav>
-            <h1 className="text-5xl md:text-6xl text-foreground mb-3">
-              Бүтээгдэхүүн
-            </h1>
+            <h1 className="text-5xl md:text-6xl text-foreground mb-3">Бүтээгдэхүүн</h1>
             <p className="text-sm text-muted-foreground">
-              {filteredProducts.length} бараа олдлоо
+              {loading ? "Уншиж байна..." : `${filteredProducts.length} бараа олдлоо`}
             </p>
           </div>
         </section>
@@ -406,23 +426,17 @@ function ProductsPage() {
                 </div>
               )}
 
-              {filteredProducts.length === 0 ? (
-                // Empty state
+              {loading ? (
+                <div className="flex flex-col items-center justify-center py-32">
+                  <Loader2 size={28} className="animate-spin text-muted-foreground mb-3" />
+                  <p className="text-sm text-muted-foreground">Уншиж байна...</p>
+                </div>
+              ) : filteredProducts.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-24 text-center">
                   <ShoppingBag size={40} className="text-border mb-5" />
-                  <h3 className="text-2xl text-foreground mb-2">
-                    Бараа олдсонгүй
-                  </h3>
-                  <p className="text-sm text-muted-foreground mb-6">
-                    Шүүлт эсвэл хайлтыг өөрчлөн дахин оролдоно уу.
-                  </p>
-                  <Button
-                    variant="outline"
-                    onClick={resetFilters}
-                    className="rounded-lg text-xs tracking-widest uppercase"
-                  >
-                    Шүүлт арилгах
-                  </Button>
+                  <h3 className="text-2xl text-foreground mb-2">Бараа олдсонгүй</h3>
+                  <p className="text-sm text-muted-foreground mb-6">Шүүлт эсвэл хайлтыг өөрчлөн дахин оролдоно уу.</p>
+                  <Button variant="outline" onClick={resetFilters} className="rounded-lg text-xs tracking-widest uppercase">Шүүлт арилгах</Button>
                 </div>
               ) : (
                 <div className="grid grid-cols-2 md:grid-cols-3 gap-4 items-stretch">

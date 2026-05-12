@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { Star, Send, CheckCircle, Filter } from "lucide-react";
+import { Star, Send, CheckCircle, Filter, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,58 +11,7 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { PRODUCTS } from "@/lib/products";
 
-// Анхны байдлаар харуулах demo сэтгэгдлүүд.
-const INITIAL_REVIEWS = [
-  {
-    id: 1,
-    name: "Болормаа Д.",
-    product: "Essence Noire Serum",
-    rating: 5,
-    date: "2025-03-15",
-    text: "Маш сайн бүтээгдэхүүн! 2 долоо хоногийн дараа арьсны байдал мэдэгдэхүйц сайжирсан.",
-  },
-  {
-    id: 2,
-    name: "Наранцэцэг Б.",
-    product: "Daily Hydration Cream",
-    rating: 5,
-    date: "2025-02-28",
-    text: "Бүтээгдэхүүний чанар гайхалтай. Найзуудтайгаа хуваалцлаа. Хурдан хүргэлт, сайхан баглаа боодол.",
-  },
-  {
-    id: 3,
-    name: "Оюунчимэг Г.",
-    product: "Matte Shield SPF50",
-    rating: 4,
-    date: "2025-01-10",
-    text: "Арьс эмчийн хувьд санал болгохуйц бүтээгдэхүүн. Найрлага нь цэвэр, аюулгүй. Арьс өтгөн болдоггүй.",
-  },
-  {
-    id: 4,
-    name: "Мөнхзул Э.",
-    product: "Lumina The Toner",
-    rating: 5,
-    date: "2025-01-05",
-    text: "Тоник нь маш зөөлөн мэт мэдрэмжтэй. Нүүрний толбо арай бага болсон шиг санагдаж байна.",
-  },
-  {
-    id: 5,
-    name: "Нарантуул С.",
-    product: "Aqua Boost Essence",
-    rating: 5,
-    date: "2024-12-10",
-    text: "Арьс маш их гэрэлтсэн! Бүтэн улиралд хамгийн сайн худалдан авалт байлаа.",
-  },
-  {
-    id: 6,
-    name: "Ундарма Б.",
-    product: "Kaolin Detox Mask",
-    rating: 3,
-    date: "2024-12-20",
-    text: "Дутагдалтай зүйл байхгүй боловч хүсэн хүлээсэн хурдтай үр дүн гарсангүй. 3 долоо хоногоор хэрэглэлээ.",
-  },
-];
-
+// ── Star picker sub-component ───────────────────────────────────────────────
 function StarPicker({ value, onChange }) {
   const [hover, setHover] = useState(0);
   return (
@@ -91,46 +40,96 @@ function StarPicker({ value, onChange }) {
   );
 }
 
-// Хэрэглэгчийн үнэлгээ, сэтгэгдлийг жагсааж бас шинээр нэмэх хуудас.
+// ── Reviews page — fetches from /api/reviews, posts new reviews ─────────────
 export default function ReviewsPage() {
-  const [reviews, setReviews] = useState(INITIAL_REVIEWS);
-  const [filterProd, setFilter] = useState("all");
-  const [submitted, setSubmitted] = useState(false);
+  const [reviews, setReviews]       = useState([]);
+  const [loading, setLoading]       = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [filterProd, setFilter]     = useState("all");
+  const [submitted, setSubmitted]   = useState(false);
+  const [page, setPage]             = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+
   const [form, setForm] = useState({
-    name: "",
-    product: "",
-    rating: 0,
-    text: "",
+    name: "", product: "", rating: 0, text: "",
   });
+  // Incrementing this triggers a re-fetch after a successful submit
+  const [refreshKey, setRefreshKey] = useState(0);
 
-  const avg = (
-    reviews.reduce((s, r) => s + r.rating, 0) / reviews.length
-  ).toFixed(1);
+  // ── Fetch reviews whenever page or refreshKey changes ─────────────────────
+  useEffect(() => {
+    let cancelled = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLoading(true);
 
+    const params = new URLSearchParams({ page, limit: 10 });
+    fetch(`/api/reviews?${params}`)
+      .then((res) => res.json())
+      .then((json) => {
+        if (cancelled) return;
+        setReviews(json.data ?? []);
+        setTotalPages(json.pagination?.totalPages ?? 1);
+      })
+      .catch((err) => console.error("Failed to fetch reviews:", err))
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => { cancelled = true; };
+  }, [page, refreshKey]);
+
+  // ── Derived stats ─────────────────────────────────────────────────────────
+  const avg = reviews.length
+    ? (reviews.reduce((s, r) => s + r.rating, 0) / reviews.length).toFixed(1)
+    : "0.0";
+
+  // Client-side product filter (applied on top of paginated results)
   const visible =
     filterProd === "all"
       ? reviews
-      : reviews.filter((r) => r.product === filterProd);
+      : reviews.filter((r) => r.product_name === filterProd);
 
-  function handleSubmit(e) {
+  // ── Submit a new review via POST /api/reviews ─────────────────────────────
+  const handleSubmit = useCallback(async (e) => {
     e.preventDefault();
     if (!form.rating) return;
-    setReviews((prev) => [
-      {
-        id: Date.now(),
-        name: form.name,
-        product: form.product,
-        rating: form.rating,
-        date: new Date().toISOString().slice(0, 10),
-        text: form.text,
-      },
-      ...prev,
-    ]);
-    setForm({ name: "", product: "", rating: 0, text: "" });
-    setSubmitted(true);
-    setTimeout(() => setSubmitted(false), 3000);
-  }
 
+    const matchedProduct = PRODUCTS.find((p) => p.name === form.product);
+
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/reviews", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name:         form.name,
+          product_name: form.product,
+          product_id:   matchedProduct?.id ?? null,
+          rating:       form.rating,
+          text:         form.text,
+        }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json();
+        alert(err.error ?? "Алдаа гарлаа");
+        return;
+      }
+
+      // Reset form, go back to page 1, trigger a re-fetch via refreshKey
+      setForm({ name: "", product: "", rating: 0, text: "" });
+      setSubmitted(true);
+      setPage(1);
+      setRefreshKey((k) => k + 1);
+      setTimeout(() => setSubmitted(false), 3000);
+    } catch (err) {
+      console.error("Failed to submit review:", err);
+    } finally {
+      setSubmitting(false);
+    }
+  }, [form]);
+
+  // ── Render ────────────────────────────────────────────────────────────────
   return (
     <>
       <Navbar />
@@ -207,7 +206,11 @@ export default function ReviewsPage() {
                 <Filter size={13} className="text-muted-foreground" />
                 <button
                   onClick={() => setFilter("all")}
-                  className={`px-3 py-1 rounded-full text-xs transition-colors ${filterProd === "all" ? "bg-foreground text-background" : "bg-muted text-muted-foreground hover:text-foreground"}`}
+                  className={`px-3 py-1 rounded-full text-xs transition-colors ${
+                    filterProd === "all"
+                      ? "bg-foreground text-background"
+                      : "bg-muted text-muted-foreground hover:text-foreground"
+                  }`}
                 >
                   Бүгд
                 </button>
@@ -215,63 +218,111 @@ export default function ReviewsPage() {
                   <button
                     key={p.id}
                     onClick={() => setFilter(p.name)}
-                    className={`px-3 py-1 rounded-full text-xs transition-colors ${filterProd === p.name ? "bg-foreground text-background" : "bg-muted text-muted-foreground hover:text-foreground"}`}
+                    className={`px-3 py-1 rounded-full text-xs transition-colors ${
+                      filterProd === p.name
+                        ? "bg-foreground text-background"
+                        : "bg-muted text-muted-foreground hover:text-foreground"
+                    }`}
                   >
                     {p.nameMn}
                   </button>
                 ))}
               </div>
 
-              {/* Reviews */}
+              {/* Success banner */}
               {submitted && (
                 <div className="flex items-center gap-2 bg-green-50 border border-green-200 text-green-700 rounded-xl px-4 py-3 text-sm">
                   <CheckCircle size={16} />
                   Таны сэтгэгдлийг хүлээн авлаа. Шалгасны дараа нийтлэгдэнэ.
                 </div>
               )}
-              <div className="space-y-4">
-                {visible.map((r) => (
-                  <div
-                    key={r.id}
-                    className="bg-card border border-border rounded-xl p-5"
-                  >
-                    <div className="flex items-start justify-between gap-3 mb-3">
-                      <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-full bg-foreground text-background text-xs font-bold flex items-center justify-center shrink-0">
-                          {r.name.slice(0, 1)}
-                        </div>
-                        <div>
-                          <p className="text-sm font-semibold text-foreground">
-                            {r.name}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {r.product} · {r.date}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex gap-0.5 shrink-0">
-                        {Array.from({ length: 5 }).map((_, i) => (
-                          <Star
-                            key={i}
-                            size={13}
-                            className={
-                              i < r.rating
-                                ? "fill-foreground text-foreground"
-                                : "fill-muted text-muted"
-                            }
-                          />
-                        ))}
-                      </div>
-                    </div>
-                    <p className="text-sm text-muted-foreground leading-relaxed">
-                      {r.text}
+
+              {/* Reviews list */}
+              {loading ? (
+                <div className="flex items-center justify-center py-20">
+                  <Loader2 className="animate-spin text-muted-foreground" size={28} />
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {visible.length === 0 ? (
+                    <p className="text-sm text-muted-foreground py-8 text-center">
+                      Сэтгэгдэл олдсонгүй.
                     </p>
-                  </div>
-                ))}
-              </div>
+                  ) : (
+                    visible.map((r) => (
+                      <div
+                        key={r.id}
+                        className="bg-card border border-border rounded-xl p-5"
+                      >
+                        <div className="flex items-start justify-between gap-3 mb-3">
+                          <div className="flex items-center gap-3">
+                            <div className="w-9 h-9 rounded-full bg-foreground text-background text-xs font-bold flex items-center justify-center shrink-0">
+                              {r.name.slice(0, 1)}
+                            </div>
+                            <div>
+                              <p className="text-sm font-semibold text-foreground">
+                                {r.name}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {r.product_name} ·{" "}
+                                {r.date
+                                  ? new Date(r.date).toISOString().slice(0, 10)
+                                  : ""}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex gap-0.5 shrink-0">
+                            {Array.from({ length: 5 }).map((_, i) => (
+                              <Star
+                                key={i}
+                                size={13}
+                                className={
+                                  i < r.rating
+                                    ? "fill-foreground text-foreground"
+                                    : "fill-muted text-muted"
+                                }
+                              />
+                            ))}
+                          </div>
+                        </div>
+                        <p className="text-sm text-muted-foreground leading-relaxed">
+                          {r.text}
+                        </p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+
+              {/* Pagination */}
+              {totalPages > 1 && (
+                <div className="flex items-center justify-center gap-2 pt-4">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    disabled={page === 1}
+                    className="rounded-full"
+                  >
+                    ← Өмнөх
+                  </Button>
+                  <span className="text-sm text-muted-foreground">
+                    {page} / {totalPages}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    disabled={page === totalPages}
+                    className="rounded-full"
+                  >
+                    Дараах →
+                  </Button>
+                </div>
+              )}
             </div>
 
-            {/* ── Right: Write a review form ── */}
+            {/* ── Right: Write a review ── */}
             <div className="lg:col-span-1">
               <div className="bg-muted/30 rounded-2xl p-6 sticky top-20">
                 <h2 className="text-base font-semibold text-foreground mb-1">
@@ -288,9 +339,7 @@ export default function ReviewsPage() {
                       id="review-name"
                       required
                       value={form.name}
-                      onChange={(e) =>
-                        setForm({ ...form, name: e.target.value })
-                      }
+                      onChange={(e) => setForm({ ...form, name: e.target.value })}
                       placeholder="Болормаа Д."
                       className="rounded-xl h-9 text-sm"
                     />
@@ -302,9 +351,7 @@ export default function ReviewsPage() {
                       id="review-product"
                       required
                       value={form.product}
-                      onChange={(e) =>
-                        setForm({ ...form, product: e.target.value })
-                      }
+                      onChange={(e) => setForm({ ...form, product: e.target.value })}
                       className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring h-9"
                     >
                       <option value="">Сонгох...</option>
@@ -336,9 +383,7 @@ export default function ReviewsPage() {
                       required
                       rows={4}
                       value={form.text}
-                      onChange={(e) =>
-                        setForm({ ...form, text: e.target.value })
-                      }
+                      onChange={(e) => setForm({ ...form, text: e.target.value })}
                       placeholder="Бүтээгдэхүүний тухай туршлагаа хуваалцна уу..."
                       className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring resize-none"
                     />
@@ -347,10 +392,14 @@ export default function ReviewsPage() {
                   <Button
                     type="submit"
                     className="w-full rounded-full text-sm gap-2 h-9"
-                    disabled={!form.rating}
+                    disabled={!form.rating || submitting}
                   >
-                    <Send size={13} />
-                    Илгээх
+                    {submitting ? (
+                      <Loader2 size={13} className="animate-spin" />
+                    ) : (
+                      <Send size={13} />
+                    )}
+                    {submitting ? "Илгээж байна..." : "Илгээх"}
                   </Button>
                 </form>
               </div>

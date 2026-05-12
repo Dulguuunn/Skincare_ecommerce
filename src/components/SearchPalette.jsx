@@ -2,30 +2,8 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import {
-  CommandDialog,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-  CommandSeparator,
-} from "@/components/ui/command";
-import {
-  Home,
-  Package,
-  ShoppingBag,
-  Star,
-  User,
-  Settings,
-  MapPin,
-  Info,
-  Search,
-  Tag,
-  ArrowRight,
-  Layers,
-  Sparkles,
-} from "lucide-react";
+import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "@/components/ui/command";
+import { Home, Package, ShoppingBag, Star, User, Settings, MapPin, Info, Search, Tag, Layers, Sparkles } from "lucide-react";
 import { PRODUCTS, BRANDS } from "@/lib/products";
 
 // Хайлт хоосон үед харуулах хурдан холбоосууд.
@@ -67,6 +45,7 @@ const CATEGORIES = [
 export function SearchPalette() {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [disablePointerSelection, setDisablePointerSelection] = useState(false);
   const router = useRouter();
 
   // "/" дарахад хайлтыг нээж, custom event-ээр navbar trigger-ээс мөн ажиллуулна.
@@ -74,10 +53,14 @@ export function SearchPalette() {
     const handleKey = (e) => {
       if (e.key === "/" && !["INPUT", "TEXTAREA"].includes(e.target.tagName)) {
         e.preventDefault();
+        setDisablePointerSelection(false);
         setOpen((o) => !o);
       }
     };
-    const handleCustom = () => setOpen(true);
+    const handleCustom = () => {
+      setDisablePointerSelection(false);
+      setOpen(true);
+    };
 
     document.addEventListener("keydown", handleKey);
     document.addEventListener("open-search", handleCustom);
@@ -89,12 +72,30 @@ export function SearchPalette() {
 
   const go = useCallback(
     (href) => {
+      setDisablePointerSelection(false);
       setOpen(false);
       setQuery("");
       router.push(href);
     },
     [router],
   );
+
+  const handleOpenChange = useCallback((nextOpen) => {
+    if (!nextOpen) {
+      setDisablePointerSelection(false);
+    }
+    setOpen(nextOpen);
+  }, []);
+
+  const handlePaletteKeyDown = useCallback((e) => {
+    if (["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
+      setDisablePointerSelection(true);
+    }
+  }, []);
+
+  const handlePalettePointerMove = useCallback(() => {
+    setDisablePointerSelection((isDisabled) => (isDisabled ? false : isDisabled));
+  }, []);
 
   const q = query.trim().toLowerCase();
 
@@ -126,7 +127,15 @@ export function SearchPalette() {
     : QUICK_LINKS;
 
   return (
-    <CommandDialog open={open} onOpenChange={setOpen}>
+    <CommandDialog
+      open={open}
+      onOpenChange={handleOpenChange}
+      commandProps={{
+        disablePointerSelection,
+        onKeyDown: handlePaletteKeyDown,
+        onPointerMove: handlePalettePointerMove,
+      }}
+    >
       <CommandInput
         placeholder="Бараа, брэнд, ангилал, хуудас хайх..."
         value={query}
@@ -150,7 +159,7 @@ export function SearchPalette() {
         </CommandEmpty>
 
         {/* ── Products ── */}
-        <CommandGroup heading="🛍 Бүтээгдэхүүн">
+        <CommandGroup heading="Бүтээгдэхүүн">
           {matchedProducts.map((p) => (
             <CommandItem
               key={p.id}
@@ -159,7 +168,6 @@ export function SearchPalette() {
               className="flex items-center gap-3 py-2.5 cursor-pointer"
             >
               <div className="w-9 h-9 rounded-lg overflow-hidden bg-muted shrink-0">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={p.image}
                   alt={p.nameMn}
@@ -190,7 +198,6 @@ export function SearchPalette() {
             >
               <Tag size={14} className="mr-2 shrink-0" />
               &ldquo;{query}&rdquo; — бүх бараа харах
-              <ArrowRight size={13} className="ml-auto" />
             </CommandItem>
           )}
         </CommandGroup>
@@ -199,7 +206,7 @@ export function SearchPalette() {
         {matchedBrands.length > 0 && (
           <>
             <CommandSeparator />
-            <CommandGroup heading="✨ Брэнд">
+            <CommandGroup heading="Брэнд">
               {matchedBrands.map((b) => (
                 <CommandItem
                   key={b.name}
@@ -211,14 +218,12 @@ export function SearchPalette() {
                     size={14}
                     className="mr-2 text-muted-foreground shrink-0"
                   />
-                  <span className="font-medium">{b.name}</span>
-                  <span className="ml-2 text-xs text-muted-foreground">
-                    {b.origin}
-                  </span>
-                  <ArrowRight
-                    size={12}
-                    className="ml-auto text-muted-foreground"
-                  />
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="truncate font-medium">{b.name}</span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {b.origin}
+                    </span>
+                  </div>
                 </CommandItem>
               ))}
             </CommandGroup>
@@ -229,7 +234,7 @@ export function SearchPalette() {
         {matchedCategories.length > 0 && (
           <>
             <CommandSeparator />
-            <CommandGroup heading="📂 Ангилал">
+            <CommandGroup heading="Ангилал">
               {matchedCategories.map((cat) => (
                 <CommandItem
                   key={cat.id}
@@ -238,11 +243,9 @@ export function SearchPalette() {
                   className="cursor-pointer"
                 >
                   <Layers size={14} className="mr-2 text-muted-foreground" />
-                  {cat.label}
-                  <ArrowRight
-                    size={12}
-                    className="ml-auto text-muted-foreground"
-                  />
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-medium">{cat.label}</span>
+                  </div>
                 </CommandItem>
               ))}
             </CommandGroup>
@@ -253,7 +256,7 @@ export function SearchPalette() {
         {matchedLinks.length > 0 && (
           <>
             <CommandSeparator />
-            <CommandGroup heading="🗺 Хуудсууд">
+            <CommandGroup heading="Хуудсууд">
               {matchedLinks.map(({ id, label, icon: Icon, href }) => (
                 <CommandItem
                   key={id}

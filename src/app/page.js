@@ -23,10 +23,6 @@ const HOME_CATEGORIES = [
   { label: "Нарнаас хамгаалах", href: "/products?cat=suncare", image: "/suncare.png" },
 ];
 
-
-
-
-
 // Нүүр хуудас нь брэндийн танилцуулга, гол ангилал, онцлох барааг нэгтгэнэ.
 export default function HomePage() {
   return (

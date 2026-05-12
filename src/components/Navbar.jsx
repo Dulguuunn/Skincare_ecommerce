@@ -6,11 +6,12 @@ import {
   ShoppingBag,
   Menu,
   X,
-  ChevronDown,
   Sparkles,
   Tag,
   Package,
   Star,
+  LogOut,
+  User,
 } from "lucide-react";
 import {
   NavigationMenu,
@@ -23,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useCart } from "@/context/CartContext";
 import { SearchTrigger } from "@/components/SearchPalette";
+import { useAuth } from "@/context/AuthContext";
 
 // Desktop dropdown дотор харагдах үндсэн ангиллууд.
 const SHOP_CATEGORIES = [
@@ -102,6 +104,7 @@ const MOBILE_LINKS = [
 // Navbar нь navigation, search, cart, auth урсгалуудыг нэг дор удирдана.
 export default function Navbar() {
   const { totalItems } = useCart();
+  const { user, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
@@ -291,21 +294,38 @@ export default function Navbar() {
 
             {/* Auth */}
             <div className="hidden sm:flex items-center gap-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                asChild
-                className="h-8 px-3 text-sm text-foreground/70"
-              >
-                <Link href="/login">Нэвтрэх</Link>
-              </Button>
-              <Button
-                size="sm"
-                asChild
-                className="h-8 px-3 text-sm rounded-full"
-              >
-                <Link href="/register">Бүртгүүлэх</Link>
-              </Button>
+              {user ? (
+                <>
+                  <span className="flex items-center gap-1.5 text-sm text-foreground/70 px-2">
+                    <User size={13} />
+                    {user.firstName}
+                  </span>
+                  {user.role === "admin" && (
+                    <Button variant="ghost" size="sm" asChild className="h-8 px-3 text-sm text-foreground/70">
+                      <Link href="/admin/products">Админ</Link>
+                    </Button>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={logout}
+                    className="h-8 px-3 text-sm text-foreground/70 gap-1.5"
+                    id="logout-btn"
+                  >
+                    <LogOut size={13} />
+                    Гарах
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button variant="ghost" size="sm" asChild className="h-8 px-3 text-sm text-foreground/70">
+                    <Link href="/login">Нэвтрэх</Link>
+                  </Button>
+                  <Button size="sm" asChild className="h-8 px-3 text-sm rounded-full">
+                    <Link href="/register">Бүртгүүлэх</Link>
+                  </Button>
+                </>
+              )}
             </div>
 
             {/* Mobile hamburger */}
@@ -367,16 +387,25 @@ export default function Navbar() {
         </nav>
 
         <div className="px-4 pb-6 flex flex-col gap-2 border-t border-border pt-4 shrink-0">
-          <Button variant="outline" asChild className="w-full h-9 rounded-full">
-            <Link href="/login" onClick={() => setMobileOpen(false)}>
-              Нэвтрэх
-            </Link>
-          </Button>
-          <Button asChild className="w-full h-9 rounded-full">
-            <Link href="/register" onClick={() => setMobileOpen(false)}>
-              Бүртгүүлэх
-            </Link>
-          </Button>
+          {user ? (
+            <>
+              <p className="text-xs text-muted-foreground text-center">
+                {user.firstName} {user.lastName} · {user.role}
+              </p>
+              <Button variant="outline" className="w-full h-9 rounded-full gap-2" onClick={() => { logout(); setMobileOpen(false); }}>
+                <LogOut size={13} />Гарах
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant="outline" asChild className="w-full h-9 rounded-full">
+                <Link href="/login" onClick={() => setMobileOpen(false)}>Нэвтрэх</Link>
+              </Button>
+              <Button asChild className="w-full h-9 rounded-full">
+                <Link href="/register" onClick={() => setMobileOpen(false)}>Бүртгүүлэх</Link>
+              </Button>
+            </>
+          )}
         </div>
       </div>
     </>
