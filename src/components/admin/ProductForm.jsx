@@ -1,70 +1,126 @@
 "use client";
 
+// ProductForm — used by /admin/products/new and /admin/products/[id]/edit
+// isEdit=false → POST /api/products (create)
+// isEdit=true  → PUT  /api/products/:id (update)
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Save, Upload } from "lucide-react";
+import { ArrowLeft, Save, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 
-// Admin form дотор ашиглах ангиллын key-үүд.
 const CATEGORIES = [
-  "serum",
-  "moisturizer",
-  "cleanser",
-  "toner",
-  "mask",
-  "suncare",
-  "eye-care",
-  "treatment",
+  { value: "serum",        label: "Серум" },
+  { value: "moisturizer",  label: "Чийгшүүлэгч" },
+  { value: "cleanser",     label: "Цэвэрлэгч" },
+  { value: "toner",        label: "Тонер" },
+  { value: "mask",         label: "Маск" },
+  { value: "sunscreen",    label: "Нарны хамгаалалт" },
+  { value: "eye",          label: "Нүдний тойрог" },
+  { value: "lip",          label: "Уруул" },
+  { value: "body",         label: "Биеийн арьс" },
+  { value: "set",          label: "Иж бүрдэл" },
 ];
-const CATEGORIES_MN = {
-  serum: "Сэрум",
-  moisturizer: "Чийгшүүлэгч",
-  cleanser: "Цэвэрлэгч",
-  toner: "Тоник",
-  mask: "Маск",
-  suncare: "Нарнаас хамгаалах",
-  "eye-care": "Нүдний арчилгаа",
-  treatment: "Тусгай арчилгаа",
-};
 
 // Нэмэх болон засах хоёр урсгалыг нэг form-оор ажиллуулах компонент.
 export default function ProductForm({ product, isEdit }) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
 
+  // State uses snake_case to match the DB/API schema
   const [form, setForm] = useState({
-    nameMn: product?.nameMn ?? "",
-    name: product?.name ?? "",
-    price: product?.price ?? "",
-    originalPrice: product?.originalPrice ?? "",
-    category: product?.category ?? "serum",
-    description: product?.description ?? "",
-    inStock: product?.inStock ?? true,
-    badge: product?.badge ?? "",
-    tags: product?.tags?.join(", ") ?? "",
-    rating: product?.rating ?? "4.8",
-    reviews: product?.reviews ?? "0",
+    slug:           product?.slug           ?? "",
+    brand:          product?.brand          ?? "",
+    name:           product?.name           ?? "",
+    name_mn:        product?.name_mn        ?? "",
+    description:    product?.description    ?? "",
+    price:          product?.price          ?? "",
+    original_price: product?.original_price ?? "",
+    image:          product?.image          ?? "",
+    badge:          product?.badge          ?? "",
+    rating:         product?.rating         ?? "0",
+    category:       product?.category       ?? "",
+    category_mn:    product?.category_mn    ?? "",
+    in_stock:       product?.in_stock       ?? true,
   });
 
-  // Input бүрт тусдаа onChange бичихээс зайлсхийж key-ээр шинэчилнэ.
-  const update = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+  function handleChange(e) {
+    const { name, value, type, checked } = e.target;
+    setForm((prev) => ({ ...prev, [name]: type === "checkbox" ? checked : value }));
+  }
+
+  // Auto-generate slug from English name on create
+  function handleNameChange(e) {
+    const val = e.target.value;
+    setForm((prev) => ({
+      ...prev,
+      name: val,
+      slug: isEdit
+        ? prev.slug
+        : val.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, ""),
+    }));
+  }
+
+  function handleCategoryChange(e) {
+    const val = e.target.value;
+    const found = CATEGORIES.find((c) => c.value === val);
+    setForm((prev) => ({
+      ...prev,
+      category: val,
+      category_mn: prev.category_mn || (found ? found.label : ""),
+    }));
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
     setSaving(true);
-    // Backend холболт хараахан хийгдээгүй тул хадгалалтыг түр mock байдлаар дуурайлгана.
-    await new Promise((r) => setTimeout(r, 900));
-    setSaving(false);
-    setSaved(true);
-    setTimeout(() => {
-      router.push("/admin/products");
-    }, 800);
+    setError("");
+    setSuccess("");
+
+    const payload = {
+      slug:           form.slug.trim(),
+      brand:          form.brand.trim(),
+      name:           form.name.trim(),
+      name_mn:        form.name_mn.trim() || form.name.trim(),
+      description:    form.description.trim() || null,
+      price:          parseFloat(form.price),
+      original_price: form.original_price ? parseFloat(form.original_price) : null,
+      image:          form.image.trim() || null,
+      badge:          form.badge.trim() || null,
+      rating:         parseFloat(form.rating) || 0,
+      category:       form.category,
+      category_mn:    form.category_mn.trim() || form.category,
+      in_stock:       form.in_stock,
+    };
+
+    const url    = isEdit ? `/api/products/${product.id}` : "/api/products";
+    const method = isEdit ? "PUT" : "POST";
+
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+
+      if (!res.ok) {
+        setError(json.error || "Алдаа гарлаа.");
+      } else {
+        setSuccess(isEdit ? "Амжилттай шинэчлэгдлээ!" : "Бараа амжилттай нэмэгдлээ!");
+        setTimeout(() => router.push("/admin/products"), 900);
+      }
+    } catch {
+      setError("Сервертэй холбогдоход алдаа гарлаа.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -91,60 +147,61 @@ export default function ProductForm({ product, isEdit }) {
         </div>
       </div>
 
+      {/* Feedback banners */}
+      {error && (
+        <div className="rounded-xl bg-destructive/10 border border-destructive/30 px-4 py-3 text-sm text-destructive">{error}</div>
+      )}
+      {success && (
+        <div className="rounded-xl bg-green-50 border border-green-200 px-4 py-3 text-sm text-green-700">{success}</div>
+      )}
+
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* Basic info */}
         <div className="bg-card border border-border rounded-xl p-6 space-y-5">
-          <h2 className="text-sm font-semibold text-foreground">
-            Үндсэн мэдээлэл
-          </h2>
+          <h2 className="text-sm font-semibold text-foreground">Үндсэн мэдээлэл</h2>
           <Separator />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="nameMn">Монгол нэр *</Label>
-              <Input
-                id="nameMn"
-                required
-                value={form.nameMn}
-                onChange={update("nameMn")}
-                placeholder="Essence Noire Сэрум"
-                className="rounded-xl"
-              />
+              <Label htmlFor="name">Англи нэр *</Label>
+              <Input id="name" name="name" required value={form.name}
+                onChange={handleNameChange} placeholder="Advanced Snail Serum" className="rounded-xl" />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="name">Англи нэр *</Label>
-              <Input
-                id="name"
-                required
-                value={form.name}
-                onChange={update("name")}
-                placeholder="Essence Noire Serum"
-                className="rounded-xl"
-              />
+              <Label htmlFor="name_mn">Монгол нэр</Label>
+              <Input id="name_mn" name="name_mn" value={form.name_mn}
+                onChange={handleChange} placeholder="Аглар мэлхийн серум" className="rounded-xl" />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="slug">Slug * <span className="text-muted-foreground text-xs">(URL)</span></Label>
+              <Input id="slug" name="slug" required value={form.slug}
+                onChange={handleChange} placeholder="advanced-snail-serum" className="rounded-xl" />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="brand">Брэнд *</Label>
+              <Input id="brand" name="brand" required value={form.brand}
+                onChange={handleChange} placeholder="COSRX" className="rounded-xl" />
             </div>
           </div>
 
           <div className="space-y-2">
             <Label htmlFor="description">Тайлбар</Label>
-            <textarea
-              id="description"
-              rows={4}
-              value={form.description}
-              onChange={update("description")}
-              placeholder="Бүтээгдэхүүний товч тайлбар..."
-              className="w-full rounded-xl border border-input bg-background px-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring resize-none"
-            />
+            <textarea id="description" name="description" rows={3} value={form.description}
+              onChange={handleChange} placeholder="Бүтээгдэхүүний тайлбар..."
+              className="w-full rounded-xl border border-input bg-background px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ring resize-none" />
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="tags">Шошго (таслалаар тусгаарлана)</Label>
-            <Input
-              id="tags"
-              value={form.tags}
-              onChange={update("tags")}
-              placeholder="Hyaluronic Acid, Нарийн атираа, Гэрэлтүүлэх"
-              className="rounded-xl"
-            />
+            <Label htmlFor="image">Зургийн URL</Label>
+            <Input id="image" name="image" value={form.image}
+              onChange={handleChange} placeholder="https://example.com/image.jpg" className="rounded-xl" />
+            {form.image && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={form.image} alt="preview" className="mt-2 h-20 w-20 rounded-lg object-cover border border-border" />
+            )}
           </div>
         </div>
 
@@ -157,42 +214,23 @@ export default function ProductForm({ product, isEdit }) {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="price">Борлуулах үнэ (₮) *</Label>
-              <Input
-                id="price"
-                type="number"
-                required
-                min="0"
-                value={form.price}
-                onChange={update("price")}
-                placeholder="89000"
-                className="rounded-xl"
-              />
+              <Label htmlFor="price">Үнэ (₮) *</Label>
+              <Input id="price" name="price" type="number" required min="0"
+                value={form.price} onChange={handleChange} placeholder="49900" className="rounded-xl" />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="originalPrice">Анхны үнэ (₮)</Label>
-              <Input
-                id="originalPrice"
-                type="number"
-                min="0"
-                value={form.originalPrice}
-                onChange={update("originalPrice")}
-                placeholder="120000"
-                className="rounded-xl"
-              />
+              <Label htmlFor="original_price">Хуучин үнэ (₮)</Label>
+              <Input id="original_price" name="original_price" type="number" min="0"
+                value={form.original_price} onChange={handleChange} placeholder="69900" className="rounded-xl" />
             </div>
             <div className="space-y-2">
               <Label htmlFor="category">Ангилал *</Label>
-              <select
-                id="category"
-                value={form.category}
-                onChange={update("category")}
-                className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring h-10"
-              >
+              <select id="category" name="category" required value={form.category}
+                onChange={handleCategoryChange}
+                className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring h-10">
+                <option value="">— Сонгох —</option>
                 {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {CATEGORIES_MN[c] ?? c}
-                  </option>
+                  <option key={c.value} value={c.value}>{c.label}</option>
                 ))}
               </select>
             </div>
@@ -200,88 +238,28 @@ export default function ProductForm({ product, isEdit }) {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="badge">Шошго тэмдэг</Label>
-              <select
-                id="badge"
-                value={form.badge}
-                onChange={update("badge")}
-                className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring h-10"
-              >
+              <Label htmlFor="badge">Шошго</Label>
+              <select id="badge" name="badge" value={form.badge} onChange={handleChange}
+                className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring h-10">
                 <option value="">—</option>
-                <option value="Шинэ">Шинэ</option>
-                <option value="Бестселлер">Бестселлер</option>
-                <option value="Хямдрал">Хямдрал</option>
+                <option value="New">Шинэ</option>
+                <option value="Bestseller">Бестселлер</option>
+                <option value="Sale">Хямдрал</option>
               </select>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="rating">Үнэлгээ</Label>
-              <Input
-                id="rating"
-                type="number"
-                min="1"
-                max="5"
-                step="0.1"
-                value={form.rating}
-                onChange={update("rating")}
-                className="rounded-xl"
-              />
+              <Label htmlFor="rating">Үнэлгээ (0–5)</Label>
+              <Input id="rating" name="rating" type="number" min="0" max="5" step="0.1"
+                value={form.rating} onChange={handleChange} className="rounded-xl" />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="reviews">Сэтгэгдлийн тоо</Label>
-              <Input
-                id="reviews"
-                type="number"
-                min="0"
-                value={form.reviews}
-                onChange={update("reviews")}
-                className="rounded-xl"
-              />
+              <Label htmlFor="category_mn">Ангилал (монгол)</Label>
+              <Input id="category_mn" name="category_mn" value={form.category_mn}
+                onChange={handleChange} placeholder="Серум" className="rounded-xl" />
             </div>
           </div>
         </div>
 
-        {/* Image upload */}
-        <div className="bg-card border border-border rounded-xl p-6 space-y-4">
-          <h2 className="text-sm font-semibold text-foreground">Зураг</h2>
-          <Separator />
-          <div className="border-2 border-dashed border-border rounded-xl p-10 flex flex-col items-center justify-center text-center gap-3 hover:border-foreground/30 transition-colors cursor-pointer">
-            <Upload size={24} className="text-muted-foreground opacity-50" />
-            <div>
-              <p className="text-sm font-medium text-foreground">
-                Зураг оруулах
-              </p>
-              <p className="text-xs text-muted-foreground">
-                PNG, JPG, WEBP — 5MB хүртэл
-              </p>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="rounded-full mt-1 text-xs"
-            >
-              Файл сонгох
-            </Button>
-          </div>
-          {product?.image && (
-            <div className="flex items-center gap-3 p-3 bg-muted/30 rounded-xl">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={product.image}
-                alt="preview"
-                className="w-12 h-12 rounded-lg object-cover"
-              />
-              <div>
-                <p className="text-xs font-medium text-foreground">
-                  Одоогийн зураг
-                </p>
-                <p className="text-[11px] text-muted-foreground">
-                  {product.image}
-                </p>
-              </div>
-            </div>
-          )}
-        </div>
 
         {/* Status */}
         <div className="bg-card border border-border rounded-xl p-6">
@@ -295,9 +273,9 @@ export default function ProductForm({ product, isEdit }) {
               </p>
             </div>
             <Switch
-              id="inStock"
-              checked={form.inStock}
-              onCheckedChange={(v) => setForm({ ...form, inStock: v })}
+              id="in_stock"
+              checked={form.in_stock}
+              onCheckedChange={(v) => setForm((prev) => ({ ...prev, in_stock: v }))}
             />
           </div>
         </div>
@@ -314,18 +292,14 @@ export default function ProductForm({ product, isEdit }) {
           </Button>
           <Button
             type="submit"
-            disabled={saving || saved}
+            disabled={saving}
             className="rounded-full px-8 gap-2"
             id="save-product-btn"
           >
-            {saved ? (
-              "✓ Хадгалагдлаа"
-            ) : saving ? (
-              "Хадгалж байна..."
+            {saving ? (
+              <><Loader2 size={14} className="animate-spin" /> Хадгалж байна...</>
             ) : (
-              <>
-                <Save size={14} /> Хадгалах
-              </>
+              <><Save size={14} /> {isEdit ? "Хадгалах" : "Нэмэх"}</>
             )}
           </Button>
         </div>
